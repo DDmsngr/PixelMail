@@ -128,7 +128,11 @@ class Store:
             r=c.execute("SELECT * FROM drafts WHERE id=?",(did,)).fetchone()
             if not r:raise MailError("Черновик не найден.")
             d=dict(r);d["recipients"]=json.loads(d["recipients"])
-            d["attachments"]=[dict(v) for v in c.execute("SELECT ordinal,name,digest,length(data) AS size"+(",data" if include_data else "")+" FROM attachments WHERE draft=? ORDER BY ordinal",(did,))]
+            if include_data:
+                rows=c.execute("SELECT ordinal,name,digest,length(data) AS size,data FROM attachments WHERE draft=? ORDER BY ordinal",(did,))
+            else:
+                rows=c.execute("SELECT ordinal,name,digest,length(data) AS size FROM attachments WHERE draft=? ORDER BY ordinal",(did,))
+            d["attachments"]=[dict(v) for v in rows]
         token_data={k:d[k] for k in ("id","account","recipients","subject","body","reply_mid","refs")}
         token_data["attachments"]=[{"name":a["name"],"digest":a["digest"]} for a in d["attachments"]]
         d["confirmation"]=hashlib.sha256(json.dumps(token_data,ensure_ascii=False,sort_keys=True).encode()).hexdigest()[:20]

@@ -3,12 +3,60 @@ from __future__ import annotations
 from pathlib import Path
 import secrets, json
 from urllib.parse import quote
-from fastapi import FastAPI, Request, HTTPException, UploadFile
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from .core import Store, MailError, MAX_ATTACHMENT
 from .provider import Service
 
 HERE=Path(__file__).parent
+REQUEST_LIMIT=MAX_ATTACHMENT+1024*1024
+
+class BoundedBody:
+    """Bound even chunked authenticated API uploads before form/JSON parsing."""
+    def __init__(self, app, token):
+        self.app=app
+        self.token=token.encode("ascii")
+    async def __call__(self,scope,receive,send):
+        if scope["type"]!="http" or scope["method"]!="POST" or not scope["path"].startswith("/api/"):
+            return await self.app(scope,receive,send)
+        headers=dict(scope.get("headers",[]))
+        if not secrets.compare_digest(headers.get(b"x-pixelmail-token",b""),self.token):
+            return await self.app(scope,receive,send)
+        try:
+            declared=int(headers.get(b"content-length",b"0"))
+            if declared<0: raise ValueError()
+        except ValueError:
+            return await JSONResponse({"error":"Некорректный запрос."},400)(scope,receive,send)
+        if declared>REQUEST_LIMIT:
+            return await JSONResponse({"error":"Вложения превышают ограничение."},413)(scope,receive,send)
+        parts=[]; total=0
+        while True:
+            event=await receive()
+            if event["type"]=="http.disconnect": return
+            body=event.get("body",b""); total+=len(body)
+            if total>REQUEST_LIMIT:
+                return await JSONResponse({"error":"Вложения превышают ограничение."},413)(scope,receive,send)
+            parts.append(body)
+            if not event.get("more_body",False): break
+        data=b"".join(parts)
+        first=True
+        async def replay():
+            nonlocal first
+            if first:
+                first=False
+                return {"type":"http.request","body":data,"more_body":False}
+            return await receive()
+        return await self.app(scope,replay,send)
+
+async def json_fields(request,required):
+    try:
+        data=await request.json()
+        if not isinstance(data,dict) or any(not isinstance(data.get(k),str) for k in required):
+            raise ValueError()
+        return data
+    except (ValueError,TypeError):
+        raise MailError("Некорректный запрос.") from None
+
 def create_app(store=None,demo=False):
     svc=Service(store or Store(demo=demo));token=secrets.token_urlsafe(32)
     app=FastAPI(title="PixelMail",docs_url=None,redoc_url=None,openapi_url=None)
@@ -19,7 +67,7 @@ def create_app(store=None,demo=False):
         if host not in ("127.0.0.1","localhost"):return JSONResponse({"error":"Только localhost."},403)
         if request.headers.get("sec-fetch-site")=="cross-site":return JSONResponse({"error":"Внешний запрос запрещён."},403)
         if request.url.path.startswith("/api/"):
-            if not secrets.compare_digest(request.headers.get("x-pixelmail-token",""),token):return JSONResponse({"error":"Сессия истекла. Обновите страницу."},403)
+            if not secrets.compare_digest(request.headers.get("x-pixelmail-token","").encode("utf-8"),token.encode("ascii")):return JSONResponse({"error":"Сессия истекла. Обновите страницу."},403)
             origin=request.headers.get("origin")
             if origin and origin not in ("http://"+request.headers.get("host",""),"https://"+request.headers.get("host","")):return JSONResponse({"error":"Неверный источник запроса."},403)
             try:
@@ -40,7 +88,7 @@ def create_app(store=None,demo=False):
     def status():return {"demo":svc.store.demo,"accounts":svc.accounts()}
     @app.post("/api/account")
     async def account(request:Request):
-        data=await request.json();aid=svc.add_account(data["address"],data["password"]);return {"id":aid}
+        data=await json_fields(request,("address","password"));aid=svc.add_account(data["address"],data["password"]);return {"id":aid}
     @app.get("/api/folders")
     def folders(account:str):return svc.folders(account)
     @app.get("/api/messages")
@@ -63,10 +111,16 @@ def create_app(store=None,demo=False):
             data=await f.read(MAX_ATTACHMENT+1);total+=len(data)
             if total>MAX_ATTACHMENT:raise MailError("Вложения ограничены суммарно 20 МБ.")
             files.append((f.filename,data))
-        reply=json.loads(form["reply"]) if form.get("reply") else None
+        try:
+            reply=json.loads(form["reply"]) if form.get("reply") else None
+            if reply is not None and (not isinstance(reply,dict) or any(not isinstance(reply.get(k),str) for k in ("folder","epoch","uid"))):
+                raise ValueError()
+        except (ValueError,TypeError):
+            raise MailError("Некорректный ответ на письмо.") from None
         return svc.draft(str(form.get("account","")),str(form.get("to","")),str(form.get("subject","")),str(form.get("body","")),files,reply)
     @app.post("/api/send")
     async def send(request:Request):
-        data=await request.json()
+        data=await json_fields(request,("draft","confirmation"))
         return svc.send(data["draft"],data["confirmation"])
+    app.add_middleware(BoundedBody, token=token)
     return app

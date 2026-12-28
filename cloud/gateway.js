@@ -7,6 +7,21 @@ async function hash(s){return hex(await crypto.subtle.digest('SHA-256',bytes(s))
 async function sign(secret,s){const k=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return hex(await crypto.subtle.sign('HMAC',k,bytes(s)))}
 function eq(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0}
 async function authorized(req,env){if(!env.APP_TOKEN||env.APP_TOKEN.length<32)return false;const entry=(req.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='));if(!entry)return false;const [stamp,nonce,sig]=entry.slice(COOKIE.length+1).split('.');if(!sig||!stamp||!nonce||Math.abs(now()-Number(stamp))>EXP||Number(stamp)>now()+1000)return false;return eq(sig,await sign(env.APP_TOKEN,stamp+'.'+nonce))}
+class RequestLimit extends Error{}
+async function readBounded(req,max){
+ const declared=Number(req.headers.get('Content-Length')||0);
+ if(!Number.isSafeInteger(declared)||declared<0)throw new Error('Invalid request');
+ if(declared>max)throw new RequestLimit('Request too large');
+ if(!req.body)return '';
+ const reader=req.body.getReader(), chunks=[];let total=0;
+ try{for(;;){const {value,done}=await reader.read();if(done)break;total+=value.length;
+ if(total>max){await reader.cancel();throw new RequestLimit('Request too large')}chunks.push(value)}}
+ finally{reader.releaseLock()}
+ const out=new Uint8Array(total);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.length}
+ return dec.decode(out)
+}
+async function boundedJSON(req){let obj;try{obj=JSON.parse(await readBounded(req,8*1024*1024))}catch(e){if(e instanceof RequestLimit)throw e;throw new Error('Invalid JSON request')}
+ if(!obj||typeof obj!=='object'||Array.isArray(obj))throw new Error('Invalid JSON request');return obj}
 function sameOrigin(req){const o=req.headers.get('Origin');return (!o||o===new URL(req.url).origin)&&req.headers.get('Sec-Fetch-Site')!=='cross-site'}
 function loginHTML(){return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PixelMail Cloud</title><style>body{font:16px system-ui;background:#f4f3ef;color:#214c43;display:grid;place-items:center;min-height:90vh}main{background:white;padding:2rem;width:min(400px,90vw);border-radius:14px;box-shadow:0 12px 45px #14382222}input,button,select{font:inherit;padding:.75rem;border-radius:8px;border:1px solid #d5dad6;margin:.5rem 0;width:100%}button{background:#214c43;color:white}h1{font-family:Georgia}</style><main><h1>PixelMail Cloud</h1><select id="language"><option value="auto" data-i18n="Авто">Auto</option><option value="ru">Русский</option><option value="en">English</option><option value="es">Español</option><option value="de">Deutsch</option></select><form method="post" action="/login"><label data-i18n="Ключ доступа">Access key</label><input type="password" name="token" autocomplete="current-password" required><button data-i18n="Войти">Sign in</button></form></main><script src="/i18n.js"></script><script src="/login.js"></script></html>'}
 function normalizeDraft(d){if(!d||typeof d!=='object')throw new Error('Invalid draft');const files=Array.isArray(d.files)?d.files:[];if(files.length>10||files.some(f=>!f||typeof f.base64!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(f.base64)||f.base64.length%4)||files.reduce((n,f)=>n+Math.ceil(f.base64.length*3/4),0)>MAX_ATTACH)throw new Error('Attachment limit 5 MB');
@@ -23,7 +38,7 @@ export default {async fetch(req,env){
  if(path==='/i18n.js'||path==='/login.js'||path==='/app.js'){const body=path==='/i18n.js'?I18N_JS:path==='/login.js'?'PixelI18n.apply(document);':CLOUD_JS;return new Response(body,{headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}
  if(path==='/login'&&req.method==='POST'){
   if(!sameOrigin(req)||!env.APP_TOKEN||env.APP_TOKEN.length<32)return page(loginHTML(),403);
-  const x=await req.formData();if(!eq(await hash(String(x.get('token')||'')),await hash(env.APP_TOKEN)))return page(loginHTML(),401);
+  let x;try{x=new URLSearchParams(await readBounded(req,4096))}catch{return page(loginHTML(),400)}if(!eq(await hash(String(x.get('token')||'')),await hash(env.APP_TOKEN)))return page(loginHTML(),401);
   const stamp=String(now()),nonce=crypto.randomUUID(),sig=await sign(env.APP_TOKEN,stamp+'.'+nonce);
   return new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':COOKIE+'='+stamp+'.'+nonce+'.'+sig+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=604800','Cache-Control':'no-store'}})
  }
@@ -35,7 +50,7 @@ export default {async fetch(req,env){
  if(path==='/api/status')return resp({configured:!!(env.MAIL_USER&&env.MAIL_PASSWORD),account:env.MAIL_USER||'',sendReady:!!env.MAIL_DB});
  try{
   mailboxReady(env);const cl=Number(req.headers.get('Content-Length')||0);if(cl>8*1024*1024)return resp({error:'Request too large'},413);
-  const j=await req.json();
+  const j=await boundedJSON(req);
   if(path==='/api/draft')return resp(await makeDraft(env,j));
   if(path==='/api/send')return resp(await sendDraft(env,j));
   if(!['/api/folders','/api/search','/api/read','/api/raw','/api/attachment'].includes(path))return resp({error:'Not found'},404);
@@ -48,5 +63,5 @@ export default {async fetch(req,env){
    if(path==='/api/attachment'){const f=mimeParts(raw).files[Number(j.index)];if(!f)throw new Error('Attachment not found');return new Response(f.data,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.name),'Cache-Control':'no-store'}})}
    return resp(parse(raw))
   }finally{await im.close()}
- }catch(e){return resp({error:e instanceof ProtocolError?'Mail connection failed; check configuration and provider':String(e.message||'Request failed').slice(0,200)},400)}
+ }catch(e){if(e instanceof RequestLimit)return resp({error:'Request too large'},413);return resp({error:e instanceof ProtocolError?'Mail connection failed; check configuration and provider':String(e.message||'Request failed').slice(0,200)},400)}
 }};

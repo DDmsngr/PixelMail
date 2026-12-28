@@ -2,7 +2,7 @@
 
 A self-hosted, local-first email workspace for people and AI assistants. No intermediate mail SaaS is needed. The current supported provider is Mail.ru / BK.ru (also inbox.ru, list.ru and internet.ru).
 
-**Version 0.2 (preview)** · [Русская версия](README.ru.md)
+**Version 0.2.1 (preview)** · [Русская версия](README.ru.md)
 
 ## Features
 
@@ -57,4 +57,4 @@ Add locales in pixelmail/i18n.js. UI strings use data-i18n / data-i18n-placehold
 
 Do not publish databases, app passwords, .env files, mail contents, logs, attachments or access tokens. The local server intentionally listens only on loopback; never expose it with port forwarding. Cloud deployment must be per user, with new separate secrets and no public mailbox access. Review provider/app-password rules before deployment.
 
-MIT license.
+[Security policy](SECURITY.md). MIT license.

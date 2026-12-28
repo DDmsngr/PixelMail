@@ -1,8 +1,11 @@
 """Private stdio MCP. Read-only mailbox tools; no network listener, no sending tool."""
-from mcp.server.fastmcp import FastMCP
+import os
+# Never send telemetry containing mail metadata to external collectors.
+os.environ['OTEL_SDK_DISABLED']='true'
+from mcp.server.mcpserver import MCPServer
 from .core import Store
 from .provider import Service
-mcp=FastMCP("PixelMail")
+mcp=MCPServer("PixelMail")
 svc=Service(Store())
 @mcp.tool()
 def list_accounts()->list[dict]:

@@ -1,6 +1,7 @@
 """Mail.ru IMAP/SMTP provider and deterministic offline test provider."""
 from .core import *
 import email
+import logging
 from email.utils import parsedate_to_datetime
 LIST_RE=re.compile(rb'^\((?P<flags>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+(?P<name>.+)$')
 def stamp(s):
@@ -28,7 +29,7 @@ class IMAPProvider:
         except (OSError,imaplib.IMAP4.error) as exc:raise MailError("Ошибка связи с почтовым сервером.") from None
         finally:
             try:client.logout()
-            except Exception:pass
+            except (OSError,imaplib.IMAP4.error):logging.getLogger(__name__).debug("IMAP disconnect not confirmed")
     def smtp(self):
         return smtplib.SMTP_SSL(self.smtp_host,465,timeout=30,context=ssl.create_default_context())
     def check(self):
