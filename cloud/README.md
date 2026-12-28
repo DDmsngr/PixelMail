@@ -19,6 +19,6 @@ From cloud/ use `npx wrangler login`, review and edit `wrangler.toml` for your o
 
 ## Limits and safety
 
-Without mailbox secrets and with demo disabled, the Worker is configuration-only. Sending is disabled unless MAIL_DB is configured. Limits: 10 MB per retrieved email, 5 MB combined attachments for cloud send. The Worker confirms SMTP acceptance, not delivery, and does not guarantee a Sent-folder copy. Do not log message bodies, passwords, user mail addresses or attachments. Review provider/app-password rules before deployment.
+Without mailbox secrets and with demo disabled, the Worker is configuration-only. Sending is disabled unless MAIL_DB is configured. Limits: 10 MB per retrieved email, 5 MB combined attachments for cloud send. The Worker confirms SMTP acceptance, not delivery, and then checks for the same Message-ID in the provider Sent folder (using the IMAP special-use flag or common folder names), appending the original MIME if absent. The send response distinguishes SMTP acceptance from whether the Sent copy was confirmed. Never resend merely because the copy is unconfirmed. Do not log message bodies, passwords, user mail addresses or attachments. Review provider/app-password rules before deployment.
 
 Tests: `node cloud/test.mjs` (offline mock; no sockets). Build is deterministic with `python cloud/build.py`. For AI clients see [AI_CONNECT.md](../AI_CONNECT.md).

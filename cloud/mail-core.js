@@ -32,6 +32,35 @@ class IMAP{
   r=await this.cmd('UID FETCH '+ids.join(',')+' (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID REPLY-TO)])');return r.literals.flatMap(p=>{const id=p.line.match(/\bUID (\d+)/);if(!id)return [];const h=headers(dec.decode(p.bytes));return [{folder,epoch,uid:id[1],from:decodeWords(h.from||''),to:decodeWords(h.to||''),subject:decodeWords(h.subject||''),date:h.date||'',unread:!p.line.includes('\\Seen')}]})
  }
  async raw(folder,epoch,uid){await this.examine(folder,epoch);if(!/^\d+$/.test(uid))throw new Error('Invalid UID');const sz=await this.cmd('UID FETCH '+uid+' (RFC822.SIZE)');const m=sz.lines.join('\n').match(/RFC822.SIZE (\d+)/);if(!m||+m[1]>MAX_MAIL)throw new Error('Message over 10 MB or unavailable');const r=await this.cmd('UID FETCH '+uid+' (BODY.PEEK[])');if(r.literals.length!==1)throw new Error('Message not found');return r.literals[0].bytes}
+ async append(folder,mime){
+  const payload=bytes(mime),tag='P'+(++this.i);
+  await this.c.write(tag+' APPEND '+q(folder)+' (\\Seen) {'+payload.length+'}\r\n');
+  let ready=false;
+  for(let n=0;n<1000;n++){
+   const line=await this.c.line();
+   if(line.startsWith(tag+' '))throw new ProtocolError('IMAP APPEND rejected');
+   if(line.startsWith('+')){ready=true;break}
+  }
+  if(!ready)throw new ProtocolError('IMAP APPEND response limit');
+  await this.c.write(payload);await this.c.write('\r\n');
+  for(let n=0;n<1000;n++){
+   const line=await this.c.line();
+   if(line.startsWith(tag+' ')){if(!line.startsWith(tag+' OK'))throw new ProtocolError('IMAP APPEND rejected');return}
+  }
+  throw new ProtocolError('IMAP APPEND response limit')
+ }
+ async saveSent(m){
+  const fs=await this.folders();
+  const f=fs.find(x=>/(?:^|\s)\\Sent(?:\s|$)/i.test(x.flags))||
+   fs.find(x=>['sent','sent mail','sent items','отправленные','отправлено'].includes(x.name.trim().toLowerCase()));
+  if(!f)throw new ProtocolError('Sent folder not found');
+  await this.cmd('EXAMINE '+q(f.id));
+  const result=await this.cmd('UID SEARCH HEADER Message-ID '+q(m.mid));
+  const list=result.lines.find(x=>/^\* SEARCH(?:\s|$)/i.test(x));
+  if(!list)throw new ProtocolError('Sent lookup not confirmed');
+  if(/^\* SEARCH\s+\d/i.test(list))return;
+  await this.append(f.id,m.mime)
+ }
  async close(){try{await this.cmd('LOGOUT')}catch{}await this.c.close()}
 }
 function decodeFolder(s){return s.replace(/&([^&-]*)-/g,(_,v)=>{if(!v)return '&';try{return new TextDecoder('utf-16be').decode(unb64(v.replace(/,/g,'/').padEnd(Math.ceil(v.length/4)*4,'=')))}catch{return v}})}
@@ -69,5 +98,5 @@ function message(env,d){
 }
 async function smtp(env,m){const c=await Conn.open('smtp.mail.ru',465);async function response(expected){let l=await c.line();const code=Number(l.slice(0,3));while(l[3]==='-')l=await c.line();if(!expected.includes(code))throw new ProtocolError('SMTP '+code);return code}
  async function send(line,codes){await c.write(line+'\r\n');return response(codes)}
- try{await response([220]);await send('EHLO pixelmail.local',[250]);await send('AUTH PLAIN '+base64(bytes('\0'+env.MAIL_USER+'\0'+env.MAIL_PASSWORD)),[235]);await send('MAIL FROM:<'+m.from+'>',[250]);await send('RCPT TO:<'+m.to+'>',[250,251]);await send('DATA',[354]);await c.write(m.mime.replace(/(^|\r\n)\./g,'$1..')+'\r\n.\r\n');await response([250]);try{await send('QUIT',[221])}catch{}return true}finally{await c.close()}
+ try{await response([220]);await send('EHLO pixelmail.local',[250]);await send('AUTH PLAIN '+base64(bytes('\0'+env.MAIL_USER+'\0'+env.MAIL_PASSWORD)),[235]);await send('MAIL FROM:<'+m.from+'>',[250]);await send('RCPT TO:<'+m.to+'>',[250,251]);await send('DATA',[354]);await c.write(m.mime.replace(/(^|\r\n)\./g,'$1..')+(m.mime.endsWith('\r\n')?'':'\r\n')+'.\r\n');await response([250]);try{await send('QUIT',[221])}catch{}return true}finally{await c.close()}
 }
