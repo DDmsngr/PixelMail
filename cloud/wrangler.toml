@@ -1,0 +1,9 @@
+name = "pixelmail-cloud"
+main = "worker.js"
+compatibility_date = "2026-12-28"
+workers_dev = true
+# Add an existing free D1 database ID here before enabling send; never place any password in this file.
+# [[d1_databases]]
+# binding = "MAIL_DB"
+# database_name = "pixelmail-send-ledger"
+# database_id = "REPLACE_WITH_YOUR_DATABASE_ID"
