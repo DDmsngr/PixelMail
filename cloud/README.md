@@ -11,3 +11,6 @@ Single-user, single-mailbox preview. Do not host this as a shared multi-tenant s
 Without mailbox secrets the Worker is a configuration-only login demo. Sending is disabled without the D1 ledger. Limits: 10 MB per retrieved email, 5 MB combined attachments for cloud send. The Worker confirms SMTP acceptance, not delivery, and does not guarantee a Sent-folder copy. Provider behavior and free-tier CPU/size limits need real testing. Cloud connection credentials have not been tested with a live mailbox.
 
 Tests: node cloud/test.mjs (offline mock; no sockets). Build is deterministic with python cloud/build.py.
+
+## Safe live demo
+Set DEMO_MODE=1 with no MAIL_USER or MAIL_PASSWORD. The demo exposes synthetic mail only and simulates sending through the D1 ledger, never opens an SMTP connection, and rejects duplicate submissions. Remove DEMO_MODE and rotate the temporary APP_TOKEN before introducing real mailbox secrets. Enable Cloudflare Access for all traffic.
