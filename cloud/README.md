@@ -1,6 +1,6 @@
 # Optional Cloudflare Worker (experimental)
 
-Single-user, single-mailbox preview. Do not host this as a shared multi-tenant service. The local implementation remains the tested reference. A real Cloudflare deployment has successfully authenticated to a Mail.ru-family mailbox and loaded its folders and message headers. Synthetic sending and D1 ledger operation have been verified live; actual SMTP delivery and large-message behavior are still unverified.
+Single-user, single-mailbox preview. Do not host this as a shared multi-tenant service. The local implementation remains the tested reference. A real Cloudflare deployment has successfully authenticated to a Mail.ru-family mailbox and loaded its folders and message headers. Synthetic sending and D1 ledger operation have been verified live; a real outbound message was accepted by SMTP. Recipient delivery and large-message behavior are still unverified.
 
 ## Dashboard deployment (no always-on PC)
 

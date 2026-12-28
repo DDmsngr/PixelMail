@@ -46,7 +46,7 @@ Send only after the user has reviewed and approved the exact draft. Never automa
 
 ## Cloud preview
 
-See [cloud/README.md](cloud/README.md). Local mode is the tested reference. The Worker has passed live protected login and real Mail.ru-family IMAP folder/header retrieval, plus a synthetic send recorded in D1. Actual SMTP delivery and large-message performance remain unverified. Do not rely on cloud preview for production or expose a real mailbox without reviewing the code/configuration.
+See [cloud/README.md](cloud/README.md). Local mode is the tested reference. The Worker has passed live protected login and real Mail.ru-family IMAP folder/header retrieval, plus a synthetic send recorded in D1. A real outbound message was also accepted by the SMTP server. Recipient delivery and large-message performance remain unverified. Do not rely on cloud preview for production or expose a real mailbox without reviewing the code/configuration.
 
 ## Development
 
