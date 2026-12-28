@@ -29,6 +29,10 @@ Open http://127.0.0.1:8766 to try synthetic mail. For real mail:
 
 Visit http://127.0.0.1:8765 and add a supported mailbox using a **separate app password**, generated in your provider's security settings. Enter it only in the local app, not in chat or source code. The local browser stores the language choice, not mailbox credentials.
 
+## AI assistant setup
+
+Copy the ready-to-use bilingual prompt and MCP configuration from [AI_CONNECT.md](AI_CONNECT.md).
+
 ## CLI and integration
 
     python -m pixelmail accounts
@@ -42,7 +46,7 @@ Send only after the user has reviewed and approved the exact draft. Never automa
 
 ## Cloud preview
 
-See [cloud/README.md](cloud/README.md). Local mode is the tested reference. The Worker has passed offline auth tests and the Mail.ru TLS greetings have been tested, but real cloud mailbox login, sending and large-message performance remain unverified. Do not rely on cloud preview for production or expose a real mailbox without reviewing the code/configuration.
+See [cloud/README.md](cloud/README.md). Local mode is the tested reference. The Worker has passed live protected login and real Mail.ru-family IMAP folder/header retrieval, plus a synthetic send recorded in D1. Actual SMTP delivery and large-message performance remain unverified. Do not rely on cloud preview for production or expose a real mailbox without reviewing the code/configuration.
 
 ## Development
 
